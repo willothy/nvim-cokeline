@@ -19,11 +19,11 @@ local iter = vim.iter
 ---@type bufnr
 local current_valid_index
 
----@type string?
+---@type string[]?
 local valid_pick_letters
 
 local taken_pick_letters = {}
-local taken_pick_indices = {}
+local used_pick_letters = {}
 local buf_order = {}
 
 local M = {}
@@ -104,11 +104,8 @@ end
 ---@param bufnr  bufnr
 ---@return string
 local get_pick_letter = function(filename, bufnr)
-  local first_valid = 1
-
-  -- Initialize the valid letters string, if not already initialized
   if not valid_pick_letters then
-    valid_pick_letters = config.pick.letters
+    valid_pick_letters = vim.fn.split(config.pick.letters, "\\zs")
   end
 
   -- If the bufnr has already a letter associated to it return that.
@@ -116,44 +113,25 @@ local get_pick_letter = function(filename, bufnr)
     return taken_pick_letters[bufnr]
   end
 
-  -- If the config option pick.use_filename is true, and the initial letter
-  -- of the filename is valid and it hasn't already been assigned return that.
   if config.pick.use_filename and filename ~= "" then
-    local init_letter = vim.fn.strcharpart(filename, 0, 1) or ""
-    local idx = valid_pick_letters:find(init_letter, nil, true)
-
-    if idx == nil or taken_pick_indices[idx] then
-      while
-        taken_pick_indices[first_valid]
-        and first_valid <= vim.fn.strcharlen(valid_pick_letters)
-      do
-        first_valid = first_valid + 1
-      end
-      idx = first_valid
-    end
-    if idx then
-      local letter = vim.fn.strcharpart(valid_pick_letters, idx - 1, 1)
-      if letter and letter ~= "" then
-        taken_pick_letters[bufnr] = letter
-        taken_pick_indices[idx] = true
-
-        return letter
-      end
+    local initial = vim.fn.strcharpart(filename, 0, 1)
+    if
+      not used_pick_letters[initial]
+      and vim.tbl_contains(valid_pick_letters, initial)
+    then
+      taken_pick_letters[bufnr] = initial
+      used_pick_letters[initial] = true
+      return initial
     end
   end
 
   -- Return the first valid letter if there is one.
-  while
-    taken_pick_indices[first_valid]
-    and first_valid <= vim.fn.strcharlen(valid_pick_letters)
-  do
-    first_valid = first_valid + 1
-  end
-  if first_valid <= vim.fn.strcharlen(valid_pick_letters) then
-    local letter = vim.fn.strcharpart(valid_pick_letters, first_valid - 1, 1)
-    taken_pick_letters[bufnr] = letter
-    taken_pick_indices[first_valid] = true
-    return letter
+  for _, letter in ipairs(valid_pick_letters) do
+    if not used_pick_letters[letter] then
+      taken_pick_letters[bufnr] = letter
+      used_pick_letters[letter] = true
+      return letter
+    end
   end
 
   -- Finally, just return a '?' (this is rarely reached, you'd need to have
@@ -363,12 +341,10 @@ end
 ---@param bufnr  bufnr
 ---@return nil
 function M.release_taken_letter(bufnr)
-  if taken_pick_letters[bufnr] then
-    local idx = (valid_pick_letters or ""):find(taken_pick_letters[bufnr])
-    if idx then
-      taken_pick_indices[idx] = nil
-      taken_pick_letters[bufnr] = nil
-    end
+  local letter = taken_pick_letters[bufnr]
+  if letter then
+    used_pick_letters[letter] = nil
+    taken_pick_letters[bufnr] = nil
   end
 end
 
